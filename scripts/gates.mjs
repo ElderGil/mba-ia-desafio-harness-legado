@@ -100,7 +100,7 @@ function runG2() {
 function runG3() {
   const apiDir = path.join(REPO_ROOT, 'api')
   const vitest = binPath(apiDir, 'vitest')
-  const res = runCmd(vitest, ['run', '--reporter=json'], apiDir)
+  const res = runCmd(vitest, ['run', '--reporter=json', '--no-cache'], apiDir)
   const stdout = res.stdout || ''
   let parsed = null
   const jsonStart = stdout.indexOf('{')
