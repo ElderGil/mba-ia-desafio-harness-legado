@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkArchitecture } from './check-arch.mjs'
@@ -100,17 +101,34 @@ function runG2() {
 function runG3() {
   const apiDir = path.join(REPO_ROOT, 'api')
   const vitest = binPath(apiDir, 'vitest')
-  const res = runCmd(vitest, ['run', '--reporter=json', '--no-cache'], apiDir)
-  const stdout = res.stdout || ''
+  const reportFile = path.join(os.tmpdir(), `balcao-vitest-${process.pid}-${Date.now()}.json`)
   let parsed = null
-  const jsonStart = stdout.indexOf('{')
-  if (jsonStart >= 0) {
-    try {
-      parsed = JSON.parse(stdout.slice(jsonStart))
-    } catch {
-      parsed = null
+  let res
+  try {
+    res = runCmd(vitest, ['run', '--reporter=json', `--outputFile=${reportFile}`], apiDir)
+    if (fs.existsSync(reportFile)) {
+      try {
+        parsed = JSON.parse(fs.readFileSync(reportFile, 'utf8'))
+      } catch {
+        parsed = null
+      }
+    } else {
+      const stdout = res.stdout || ''
+      const jsonStart = stdout.indexOf('{')
+      if (jsonStart >= 0) {
+        try {
+          parsed = JSON.parse(stdout.slice(jsonStart))
+        } catch {
+          parsed = null
+        }
+      }
+    }
+  } finally {
+    if (fs.existsSync(reportFile)) {
+      fs.rmSync(reportFile, { force: true })
     }
   }
+
   if (parsed && Array.isArray(parsed.testResults)) {
     for (const suite of parsed.testResults) {
       if (suite.status !== 'passed') {
@@ -124,7 +142,7 @@ function runG3() {
     }
   }
   if (res.status !== 0 && !violations.some((v) => v.rule === 'G3')) {
-    const combined = `${res.stderr || ''}\n${stdout}`
+    const combined = `${res.stderr || ''}\n${res.stdout || ''}`
     const fileMatch = combined.match(/(api\/)?src\/[^\s:'"]+\.test\.ts/)
     const file = fileMatch ? (fileMatch[0].startsWith('api/') ? fileMatch[0] : `api/${fileMatch[0]}`) : 'api/vitest.config.mts'
     addViolation('G3', file, 'falha nos testes unitários')
