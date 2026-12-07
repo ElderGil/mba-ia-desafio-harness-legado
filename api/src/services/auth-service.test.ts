@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { AuthService, EmailTakenError, InvalidCredentialsError } from './auth-service'
+import { UserRecord } from '../domain/ticket'
 import { NewUser, UserRepository } from '../repositories/user-repository'
+import { AuthService, EmailTakenError, InvalidCredentialsError } from './auth-service'
 
 class FakeUserRepository implements UserRepository {
-  users: any[] = []
+  users: UserRecord[] = []
 
   async findById(id: string) {
     return this.users.find((u) => u.id === id) || null
@@ -13,8 +14,15 @@ class FakeUserRepository implements UserRepository {
     return this.users.find((u) => u.email === email) || null
   }
 
-  async create(data: NewUser): Promise<any> {
-    const user = { id: `u${this.users.length + 1}`, role: 'customer', createdAt: new Date(), ...data }
+  async create(data: NewUser): Promise<UserRecord> {
+    const user: UserRecord = {
+      id: `u${this.users.length + 1}`,
+      name: data.name,
+      email: data.email,
+      passwordHash: data.passwordHash,
+      role: data.role ?? 'customer',
+      createdAt: new Date(),
+    }
     this.users.push(user)
     return user
   }

@@ -16,8 +16,8 @@ export default function NewTicketPage() {
     try {
       const ticket = await createTicket(title, description)
       navigate(`/tickets/${ticket.id}`)
-    } catch (err: any) {
-      setError(err.message)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Erro inesperado')
     } finally {
       setSaving(false)
     }

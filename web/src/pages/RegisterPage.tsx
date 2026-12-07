@@ -16,8 +16,8 @@ export default function RegisterPage() {
       await register(name, email, password)
       await login(email, password)
       navigate('/tickets')
-    } catch (err: any) {
-      setError(err.message)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Erro inesperado')
     }
   }
 
