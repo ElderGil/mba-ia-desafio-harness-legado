@@ -1,0 +1,6 @@
+#!/usr/bin/env sh
+set -e
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+echo "[pre-commit] Rodando gates de tipo (G1) e lint (G2)..."
+node "$REPO_ROOT/scripts/gates.mjs" --pre-commit
