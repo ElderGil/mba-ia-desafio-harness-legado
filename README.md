@@ -46,7 +46,7 @@ npm run up
 
 A segunda cópia ganha automaticamente portas livres próprias (Postgres, API e Vite), container e volume Postgres isolados, pasta de anexos separada, `CORS_ORIGIN` ajustado para o próprio front e worker dedicado. Derrubar uma cópia com `npm run down` não derruba nem altera a outra.
 
-Para validar o contrato HTTP contra a suíte caixa-preta do repositório base, passe a URL da API impressa pela subida:
+Para validar o contrato HTTP contra a suíte caixa-preta já instalada pelo `npm run up`, passe a URL da API impressa pela subida (se rodar a cópia do repositório base em outra pasta, rode `npm --prefix blackbox ci` antes):
 
 ```bash
 API_URL=http://localhost:4000 npm --prefix blackbox test
@@ -66,8 +66,8 @@ API_URL=http://localhost:4000 npm --prefix blackbox test
 
 | ID | O que barra | Ferramenta |
 |---|---|---|
-| `G1` | Zero erro de tipo em `api/` (incluindo `prisma/` e `test/`) e em `web/` | `tsc --noEmit` (`scripts/gates.mjs`) |
-| `G2` | Zero erro e zero warning de lint em `api/` e `web/`, incluindo variável/import sem uso e `any` explícito | ESLint 9 + `typescript-eslint` + `eslint-plugin-react-hooks` (`eslint.config.mjs`) |
+| `G1` | Zero erro de tipo em `api/` (incluindo `prisma/` e `test/`) e em `web/` (incluindo `web/vite.config.ts`) | `tsc --noEmit` (`scripts/gates.mjs`, `web/tsconfig.node.json`) |
+| `G2` | Zero erro e zero warning de lint em `api/` e `web/` (incluindo `web/vite.config.ts`), pegando variável/import sem uso e `any` explícito | ESLint 9 + `typescript-eslint` + `eslint-plugin-react-hooks` (`eslint.config.mjs`) |
 | `G3` | Testes unitários da API (`api/src/**/*.test.ts`) rodando sem banco | Vitest com `--outputFile` temporário (`scripts/gates.mjs`) |
 | `G4` | Nada em `api/src/http/` importa `@prisma/client` nem `api/src/repositories/` | Analisador AST TypeScript (`scripts/check-arch.mjs`) |
 | `G5` | `process.env` só em `api/src/config/`; `import.meta.env` só em `web/src/config/` | Analisador AST TypeScript (`scripts/check-arch.mjs`) |
@@ -75,7 +75,7 @@ API_URL=http://localhost:4000 npm --prefix blackbox test
 | `G7` | `openai` só entra em `api/src/integrations/` | Analisador AST TypeScript (`scripts/check-arch.mjs`) |
 | `G8` | Nada em `web/` importa arquivos de `api/` (conta `import type`) | Analisador AST TypeScript (`scripts/check-arch.mjs`) |
 | `G9` | Nenhum import circular em `api/src/` nem em `web/src/` | Detecção de SCC (Tarjan) sobre grafo AST (`scripts/check-arch.mjs`) |
-| `G10` | Nenhum arquivo sem uso, export sem uso (valor ou tipo) ou dependência sem uso em `api/` e `web/` | Knip (`knip.json`, lendo `files`, `exports`, `types`, `dependencies` e `devDependencies`) |
+| `G10` | Nenhum arquivo sem uso, export sem uso (valor ou tipo, inclusive em arquivos de entrada/testes) ou dependência sem uso em `api/` e `web/` | Knip (`knip.json` com `includeEntryExports: true`, lendo `files`, `exports`, `types`, `dependencies` e `devDependencies`) |
 | `G11` | **Regra própria:** `@prisma/client` em `api/src/` só pode aparecer em `api/src/repositories/` (fora `http/`, que já é G4), e `api/src/http/` não pode importar `api/src/integrations/` diretamente | Analisador AST TypeScript (`scripts/check-arch.mjs`) |
 | `G12` | **Regra própria:** nenhum endereço, porta padrão, pasta compartilhada ou segredo fixo (`localhost:4000`, `localhost:5173`, `127.0.0.1:4000`, `127.0.0.1:5173`, `/tmp/balcao`, `dev-secret`) fora de `api/src/config/` e `web/src/config/` | Analisador AST TypeScript (`scripts/check-arch.mjs`) |
 

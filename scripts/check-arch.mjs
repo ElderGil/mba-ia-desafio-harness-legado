@@ -20,6 +20,13 @@ function loadTypeScript(repoRoot) {
 
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'])
 const RESOLVE_EXTENSIONS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']
+const JS_TO_TS_EXT_MAP = {
+  '.js': ['.ts', '.tsx', '.d.ts', '.js', '.jsx'],
+  '.jsx': ['.tsx', '.ts', '.jsx', '.js'],
+  '.mjs': ['.mts', '.mjs'],
+  '.cjs': ['.cts', '.cjs'],
+}
+const SKIPPED_BUILD_DIRS = new Set(['dist', 'api/dist', 'web/dist'])
 
 function toPosix(filePath) {
   return filePath.split(path.sep).join('/')
@@ -28,12 +35,14 @@ function toPosix(filePath) {
 function walkFiles(rootDir, baseDir, out = []) {
   if (!fs.existsSync(rootDir)) return out
   for (const entry of fs.readdirSync(rootDir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules' || entry.name === 'dist' || entry.name === '.git') continue
+    if (entry.name === 'node_modules' || entry.name === '.git') continue
     const full = path.join(rootDir, entry.name)
+    const rel = toPosix(path.relative(baseDir, full))
     if (entry.isDirectory()) {
+      if (SKIPPED_BUILD_DIRS.has(rel)) continue
       walkFiles(full, baseDir, out)
     } else if (entry.isFile() && SOURCE_EXTENSIONS.has(path.extname(entry.name))) {
-      out.push(toPosix(path.relative(baseDir, full)))
+      out.push(rel)
     }
   }
   return out
@@ -46,12 +55,26 @@ function resolveRelativeTarget(repoRoot, fromRel, specifier) {
   if (fs.existsSync(rawAbs) && fs.statSync(rawAbs).isFile()) {
     return toPosix(path.relative(repoRoot, rawAbs))
   }
+
+  // TypeScript ESM-style specifiers: './foo.js' -> './foo.ts' / './foo.tsx'
+  const specExt = path.extname(rawAbs)
+  if (specExt && JS_TO_TS_EXT_MAP[specExt]) {
+    const stem = rawAbs.slice(0, -specExt.length)
+    for (const candidateExt of JS_TO_TS_EXT_MAP[specExt]) {
+      const candidate = stem + candidateExt
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        return toPosix(path.relative(repoRoot, candidate))
+      }
+    }
+  }
+
   for (const ext of RESOLVE_EXTENSIONS) {
     const withExt = rawAbs + ext
     if (fs.existsSync(withExt) && fs.statSync(withExt).isFile()) {
       return toPosix(path.relative(repoRoot, withExt))
     }
   }
+
   if (fs.existsSync(rawAbs) && fs.statSync(rawAbs).isDirectory()) {
     for (const ext of RESOLVE_EXTENSIONS) {
       const idx = path.join(rawAbs, 'index' + ext)
@@ -60,6 +83,7 @@ function resolveRelativeTarget(repoRoot, fromRel, specifier) {
       }
     }
   }
+
   // Even if file doesn't exist on disk yet, return normalized relative path so boundary rules still fire.
   return toPosix(path.relative(repoRoot, rawAbs))
 }
@@ -68,25 +92,8 @@ function isPackageMatch(specifier, pkg) {
   return specifier === pkg || specifier.startsWith(`${pkg}/`)
 }
 
-function isProcessExpr(ts, node) {
-  if (ts.isIdentifier(node) && node.text === 'process') return true
-  if (
-    ts.isPropertyAccessExpression(node) &&
-    node.name.text === 'process' &&
-    ts.isIdentifier(node.expression) &&
-    (node.expression.text === 'globalThis' || node.expression.text === 'global')
-  ) {
-    return true
-  }
-  return false
-}
-
-function isImportMetaExpr(ts, node) {
-  return (
-    ts.isMetaProperty(node) &&
-    node.keywordToken === ts.SyntaxKind.ImportKeyword &&
-    node.name.text === 'meta'
-  )
+function isProcessModule(spec) {
+  return spec === 'process' || spec === 'node:process'
 }
 
 function getStringLiteralValue(ts, node) {
@@ -95,6 +102,23 @@ function getStringLiteralValue(ts, node) {
     return node.text
   }
   return null
+}
+
+function isRequireProcessCall(ts, node) {
+  if (!ts.isCallExpression(node) || node.arguments.length < 1) return false
+  const isReq = ts.isIdentifier(node.expression) && node.expression.text === 'require'
+  const isDynImport = node.expression.kind === ts.SyntaxKind.ImportKeyword
+  if (!isReq && !isDynImport) return false
+  const arg = getStringLiteralValue(ts, node.arguments[0])
+  return Boolean(arg && isProcessModule(arg))
+}
+
+function isImportMetaExpr(ts, node) {
+  return (
+    ts.isMetaProperty(node) &&
+    node.keywordToken === ts.SyntaxKind.ImportKeyword &&
+    node.name.text === 'meta'
+  )
 }
 
 const FORBIDDEN_HARDCODED_PATTERNS = [
@@ -160,6 +184,19 @@ function findCycles(nodes, edges) {
   return [...cycleFiles].sort()
 }
 
+function collectBindingNames(ts, bindingName, out = []) {
+  if (ts.isIdentifier(bindingName)) {
+    out.push(bindingName.text)
+  } else if (ts.isObjectBindingPattern(bindingName) || ts.isArrayBindingPattern(bindingName)) {
+    for (const el of bindingName.elements) {
+      if (ts.isBindingElement(el)) {
+        collectBindingNames(ts, el.name, out)
+      }
+    }
+  }
+  return out
+}
+
 export function checkArchitecture(repoRoot) {
   const ts = loadTypeScript(repoRoot)
   const apiSrcFiles = walkFiles(path.join(repoRoot, 'api', 'src'), repoRoot)
@@ -198,6 +235,50 @@ export function checkArchitecture(repoRoot) {
     let usesImportMetaEnv = false
     let hardcodedMatch = null
 
+    // Lexical scope stack mapping identifier name -> 'process' | 'importMeta' | 'other'
+    const scopeStack = [new Map([['process', 'process']])]
+
+    function lookupBinding(name) {
+      for (let i = scopeStack.length - 1; i >= 0; i--) {
+        if (scopeStack[i].has(name)) {
+          return scopeStack[i].get(name)
+        }
+      }
+      return null
+    }
+
+    function setBinding(name, kind) {
+      scopeStack[scopeStack.length - 1].set(name, kind)
+    }
+
+    function isProcessReference(node) {
+      if (ts.isParenthesizedExpression(node)) return isProcessReference(node.expression)
+      if (ts.isAwaitExpression(node)) return isProcessReference(node.expression)
+      if (ts.isIdentifier(node)) {
+        return lookupBinding(node.text) === 'process'
+      }
+      if (
+        ts.isPropertyAccessExpression(node) &&
+        node.name.text === 'process' &&
+        ts.isIdentifier(node.expression) &&
+        (node.expression.text === 'globalThis' || node.expression.text === 'global')
+      ) {
+        return true
+      }
+      if (isRequireProcessCall(ts, node)) {
+        return true
+      }
+      return false
+    }
+
+    function isImportMetaReference(node) {
+      if (isImportMetaExpr(ts, node)) return true
+      if (ts.isIdentifier(node)) {
+        return lookupBinding(node.text) === 'importMeta'
+      }
+      return false
+    }
+
     function recordSpecifier(spec) {
       if (typeof spec === 'string' && spec.length > 0) {
         specifiers.push(spec)
@@ -209,11 +290,19 @@ export function checkArchitecture(repoRoot) {
       if (ts.isImportDeclaration(node)) {
         const spec = getStringLiteralValue(ts, node.moduleSpecifier)
         recordSpecifier(spec)
-        if ((spec === 'process' || spec === 'node:process') && node.importClause?.namedBindings) {
-          if (ts.isNamedImports(node.importClause.namedBindings)) {
-            for (const el of node.importClause.namedBindings.elements) {
-              const importedName = el.propertyName ? el.propertyName.text : el.name.text
-              if (importedName === 'env') usesProcessEnv = true
+        if (spec && isProcessModule(spec) && node.importClause) {
+          if (node.importClause.name) {
+            setBinding(node.importClause.name.text, 'process')
+          }
+          const bindings = node.importClause.namedBindings
+          if (bindings) {
+            if (ts.isNamespaceImport(bindings)) {
+              setBinding(bindings.name.text, 'process')
+            } else if (ts.isNamedImports(bindings)) {
+              for (const el of bindings.elements) {
+                const importedName = el.propertyName ? el.propertyName.text : el.name.text
+                if (importedName === 'env') usesProcessEnv = true
+              }
             }
           }
         }
@@ -226,7 +315,11 @@ export function checkArchitecture(repoRoot) {
 
       // import x = require('y')
       if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)) {
-        recordSpecifier(getStringLiteralValue(ts, node.moduleReference.expression))
+        const spec = getStringLiteralValue(ts, node.moduleReference.expression)
+        recordSpecifier(spec)
+        if (spec && isProcessModule(spec)) {
+          setBinding(node.name.text, 'process')
+        }
       }
 
       // Inline type import: import('express').Request
@@ -243,30 +336,49 @@ export function checkArchitecture(repoRoot) {
         }
       }
 
-      // process.env / globalThis.process.env / import.meta.env
-      if (ts.isPropertyAccessExpression(node) && node.name.text === 'env') {
-        if (isProcessExpr(ts, node.expression)) usesProcessEnv = true
-        if (isImportMetaExpr(ts, node.expression)) usesImportMetaEnv = true
-      }
-
-      // process['env'] / import.meta['env']
-      if (ts.isElementAccessExpression(node)) {
-        const key = getStringLiteralValue(ts, node.argumentExpression)
-        if (key === 'env') {
-          if (isProcessExpr(ts, node.expression)) usesProcessEnv = true
-          if (isImportMetaExpr(ts, node.expression)) usesImportMetaEnv = true
+      // Track variable declarations (aliases, shadowing, destructuring)
+      if (ts.isVariableDeclaration(node)) {
+        if (ts.isIdentifier(node.name)) {
+          if (node.initializer && isProcessReference(node.initializer)) {
+            setBinding(node.name.text, 'process')
+          } else if (node.initializer && isImportMetaReference(node.initializer)) {
+            setBinding(node.name.text, 'importMeta')
+          } else {
+            setBinding(node.name.text, 'other')
+          }
+        } else if (ts.isObjectBindingPattern(node.name)) {
+          if (node.initializer) {
+            const destructuresEnv = node.name.elements.some((el) => {
+              const prop = el.propertyName ? el.propertyName.getText(sf) : el.name.getText(sf)
+              return prop === 'env'
+            })
+            if (destructuresEnv) {
+              if (isProcessReference(node.initializer)) usesProcessEnv = true
+              if (isImportMetaReference(node.initializer)) usesImportMetaEnv = true
+            }
+          }
+          for (const localName of collectBindingNames(ts, node.name)) {
+            setBinding(localName, 'other')
+          }
+        } else {
+          for (const localName of collectBindingNames(ts, node.name)) {
+            setBinding(localName, 'other')
+          }
         }
       }
 
-      // const { env } = process / const { env } = import.meta
-      if (ts.isVariableDeclaration(node) && node.initializer && ts.isObjectBindingPattern(node.name)) {
-        const destructuresEnv = node.name.elements.some((el) => {
-          const prop = el.propertyName ? el.propertyName.getText(sf) : el.name.getText(sf)
-          return prop === 'env'
-        })
-        if (destructuresEnv) {
-          if (isProcessExpr(ts, node.initializer)) usesProcessEnv = true
-          if (isImportMetaExpr(ts, node.initializer)) usesImportMetaEnv = true
+      // Property access: process.env / runtime.env / globalThis.process.env / import.meta.env
+      if (ts.isPropertyAccessExpression(node) && node.name.text === 'env') {
+        if (isProcessReference(node.expression)) usesProcessEnv = true
+        if (isImportMetaReference(node.expression)) usesImportMetaEnv = true
+      }
+
+      // Element access: process['env'] / runtime['env'] / import.meta['env']
+      if (ts.isElementAccessExpression(node)) {
+        const key = getStringLiteralValue(ts, node.argumentExpression)
+        if (key === 'env') {
+          if (isProcessReference(node.expression)) usesProcessEnv = true
+          if (isImportMetaReference(node.expression)) usesImportMetaEnv = true
         }
       }
 
@@ -279,6 +391,29 @@ export function checkArchitecture(repoRoot) {
             break
           }
         }
+      }
+
+      // Manage lexical scope for functions / blocks / catch clauses
+      const isScopeNode =
+        ts.isFunctionLike(node) || ts.isBlock(node) || ts.isCatchClause(node) || ts.isForStatement(node) || ts.isForInStatement(node) || ts.isForOfStatement(node)
+
+      if (isScopeNode) {
+        scopeStack.push(new Map())
+        if (ts.isFunctionLike(node)) {
+          for (const param of node.parameters) {
+            for (const localName of collectBindingNames(ts, param.name)) {
+              setBinding(localName, 'other')
+            }
+          }
+        }
+        if (ts.isCatchClause(node) && node.variableDeclaration) {
+          for (const localName of collectBindingNames(ts, node.variableDeclaration.name)) {
+            setBinding(localName, 'other')
+          }
+        }
+        ts.forEachChild(node, visit)
+        scopeStack.pop()
+        return
       }
 
       ts.forEachChild(node, visit)

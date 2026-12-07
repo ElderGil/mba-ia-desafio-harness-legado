@@ -190,6 +190,7 @@ async function main() {
   ensureDeps(REPO_ROOT, 'raiz')
   ensureDeps(path.join(REPO_ROOT, 'api'), 'api')
   ensureDeps(path.join(REPO_ROOT, 'web'), 'web')
+  ensureDeps(path.join(REPO_ROOT, 'blackbox'), 'blackbox')
 
   const prev = loadState()
   const reserved = getOtherCopiesPorts()

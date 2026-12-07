@@ -46,12 +46,17 @@ function addViolation(rule, file, detail = '') {
   violations.push({ rule, file: cleanFile, detail })
 }
 
-// G1: TypeScript typecheck in api/ and web/
+// G1: TypeScript typecheck in api/ and web/ (including web/vite.config.ts)
 function runG1() {
-  for (const sub of ['api', 'web']) {
+  const checks = [
+    { sub: 'api', project: 'tsconfig.json' },
+    { sub: 'web', project: 'tsconfig.json' },
+    { sub: 'web', project: 'tsconfig.node.json' },
+  ]
+  for (const { sub, project } of checks) {
     const subDir = path.join(REPO_ROOT, sub)
     const tsc = binPath(subDir, 'tsc')
-    const res = runCmd(tsc, ['--noEmit', '--pretty', 'false'], subDir)
+    const res = runCmd(tsc, ['--noEmit', '--pretty', 'false', '-p', project], subDir)
     if (res.status !== 0) {
       const output = `${res.stdout || ''}\n${res.stderr || ''}`
       let matched = false
@@ -63,7 +68,7 @@ function runG1() {
         }
       }
       if (!matched) {
-        addViolation('G1', `${sub}/tsconfig.json`, (output.trim().split('\n')[0] || 'erro de tipo'))
+        addViolation('G1', `${sub}/${project}`, output.trim().split('\n')[0] || 'erro de tipo')
       }
     }
   }
@@ -72,7 +77,7 @@ function runG1() {
 // G2: ESLint without errors or warnings in api/ and web/
 function runG2() {
   const eslint = binPath(REPO_ROOT, 'eslint')
-  const targets = ['api/src', 'api/prisma', 'api/test', 'web/src'].filter((t) =>
+  const targets = ['api/src', 'api/prisma', 'api/test', 'web/src', 'web/vite.config.ts'].filter((t) =>
     fs.existsSync(path.join(REPO_ROOT, t)),
   )
   const res = runCmd(eslint, ['--format', 'json', '--max-warnings', '0', '--no-cache', ...targets], REPO_ROOT)
@@ -152,7 +157,7 @@ function runG3() {
 // G10: Unused files, exports (including types), and dependencies via knip
 function runG10() {
   const knip = binPath(REPO_ROOT, 'knip')
-  const res = runCmd(knip, ['--reporter', 'json', '--no-progress'], REPO_ROOT)
+  const res = runCmd(knip, ['--reporter', 'json', '--no-progress', '--include-entry-exports'], REPO_ROOT)
   const stdout = (res.stdout || '').trim()
   let parsed = null
   const jsonStart = stdout.indexOf('{')

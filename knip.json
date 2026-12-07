@@ -1,6 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
   "ignoreExportsUsedInFile": false,
+  "includeEntryExports": true,
   "workspaces": {
     ".": {
       "entry": ["scripts/*.mjs", "eslint.config.mjs"],
@@ -15,19 +16,18 @@
       ]
     },
     "api": {
+      "vitest": false,
       "entry": [
         "src/main.ts",
         "src/jobs/triage-worker.ts",
         "prisma/seed.ts",
         "src/**/*.test.ts",
-        "test/integration/**/*.test.ts",
-        "vitest.config.mts",
-        "vitest.integration.config.mts"
+        "test/integration/**/*.test.ts"
       ],
       "project": ["src/**/*.ts", "prisma/**/*.ts", "test/**/*.ts"]
     },
     "web": {
-      "entry": ["src/main.tsx", "vite.config.ts"],
+      "entry": ["src/main.tsx"],
       "project": ["src/**/*.{ts,tsx}"]
     }
   }

@@ -5,8 +5,13 @@ import reactHooks from 'eslint-plugin-react-hooks'
 export default tseslint.config(
   {
     ignores: [
-      '**/node_modules/**',
-      '**/dist/**',
+      'node_modules/**',
+      'api/node_modules/**',
+      'web/node_modules/**',
+      'blackbox/node_modules/**',
+      'dist/**',
+      'api/dist/**',
+      'web/dist/**',
       'kit-gates/**',
       'blackbox/**',
       'scripts/**',
@@ -17,7 +22,13 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ['api/src/**/*.{ts,tsx}', 'api/prisma/**/*.ts', 'api/test/**/*.ts', 'web/src/**/*.{ts,tsx}'],
+    files: [
+      'api/src/**/*.{ts,tsx}',
+      'api/prisma/**/*.ts',
+      'api/test/**/*.ts',
+      'web/src/**/*.{ts,tsx}',
+      'web/vite.config.ts',
+    ],
     rules: {
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-unused-vars': [
