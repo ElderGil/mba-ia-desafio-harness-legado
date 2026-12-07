@@ -60,7 +60,21 @@ async function isPortAvailable(port, reserved) {
   if (!ok4) return false
   const okAny = await canBind(port, '0.0.0.0')
   if (!okAny) return false
-  return true
+  const ok6 = await new Promise((resolve) => {
+    const server = net.createServer()
+    server.unref()
+    server.on('error', (err) => {
+      if (err && (err.code === 'EADDRNOTAVAIL' || err.code === 'EAFNOSUPPORT')) {
+        resolve(true)
+      } else {
+        resolve(false)
+      }
+    })
+    server.listen({ port, host: '::1', exclusive: true }, () => {
+      server.close(() => resolve(true))
+    })
+  })
+  return ok6
 }
 
 function getOtherCopiesPorts() {
@@ -156,11 +170,22 @@ function configureGitHooks() {
   }
 }
 
+function ensureDockerReady() {
+  const res = spawnSync('docker', ['info'], { cwd: REPO_ROOT, stdio: 'pipe', encoding: 'utf8' })
+  if (res.status !== 0) {
+    throw new Error(
+      'Docker daemon não está acessível. Inicie o Docker (ou Colima) e rode novamente.\n' +
+        (res.stderr || res.stdout || '').trim(),
+    )
+  }
+}
+
 async function main() {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true })
   fs.mkdirSync(LOGS_DIR, { recursive: true })
 
   configureGitHooks()
+  ensureDockerReady()
 
   ensureDeps(REPO_ROOT, 'raiz')
   ensureDeps(path.join(REPO_ROOT, 'api'), 'api')
