@@ -234,7 +234,7 @@ async function main() {
   ].join('\n')
   fs.writeFileSync(path.join(REPO_ROOT, 'api', '.env'), apiEnvContent, 'utf8')
 
-  const webEnvContent = [`VITE_API_URL=${apiUrl}`, `WEB_PORT=${webPort}`, ''].join('\n')
+  const webEnvContent = [`VITE_API_URL=${apiUrl}`, ''].join('\n')
   fs.writeFileSync(path.join(REPO_ROOT, 'web', '.env'), webEnvContent, 'utf8')
 
   const apiDir = path.join(REPO_ROOT, 'api')
@@ -267,7 +267,7 @@ async function main() {
       : startDetached(tsxBin, ['--env-file=.env', 'src/jobs/triage-worker.ts'], apiDir, apiProcessEnv, path.join(LOGS_DIR, 'worker.log')),
     web: webAlive
       ? prev.pids.web
-      : startDetached(viteBin, ['--port', String(webPort), '--strictPort'], webDir, { VITE_API_URL: apiUrl, WEB_PORT: String(webPort) }, path.join(LOGS_DIR, 'web.log')),
+      : startDetached(viteBin, ['--port', String(webPort), '--strictPort'], webDir, { VITE_API_URL: apiUrl }, path.join(LOGS_DIR, 'web.log')),
   }
 
   const state = {

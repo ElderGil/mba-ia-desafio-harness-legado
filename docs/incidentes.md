@@ -23,5 +23,21 @@ Este arquivo registra erros reais cometidos por agentes durante a construção d
 ## Incidente 3 — Subida de worktree ignorava portas em IPv6 `::1` e falhava sem diagnóstico quando o Docker estava parado
 
 - **O que aconteceu:** Na primeira versão de `scripts/up.mjs`, o agente validou disponibilidade de portas apenas em `127.0.0.1` e `0.0.0.0` (deixando de detectar conflitos em `::1`, interface padrão do Vite em `localhost` no macOS) e delegou a verificação do Docker diretamente ao `docker compose up`, produzindo erros pouco claros quando o daemon não estava iniciado.
-- **Mudança no harness que impede repetição:** `scripts/up.mjs` passou a verificar bind também em `::1` (tolerando `EADDRNOTAVAIL`/`EAFNOSUPPORT` em ambientes Linux sem IPv6), subir o Vite acessível em `localhost` sem amarrar só IPv4 e executar um pré-check explícito (`docker info`) com mensagem clara antes de tentar subir o Postgres da cópia.
+- **Mudança no harness que impede repetição:** `scripts/up.mjs` passou a verificar bind também em `::1` (tolerando `EADDRNOTAVAIL`/`EAFNOSUPPORT` em ambientes Linux sem IPv6) e executar um pré-check explícito (`docker info`) com mensagem clara antes de tentar subir o Postgres da cópia.
 - **Commit:** `b15a29e`
+
+---
+
+## Incidente 4 — Pontos cegos nos gates (excluindo `dist/` em `src/`, imports `.js`, exports em testes, aliases de `node:process` e `vite.config.ts`) e `blackbox/` sem `npm ci` no `up`
+
+- **O que aconteceu:** A primeira entrega passou 19/19 no `kit-gates`, mas a auditoria independente encontrou seis brechas que um agente poderia explorar sem ser barrado: (1) padrões amplos de `dist` no `.gitignore`, no `eslint.config.mjs` e em `scripts/check-arch.mjs` escondiam violações dentro de `web/src/dist/` e `api/src/services/dist/`; (2) `scripts/check-arch.mjs` não mapeava imports relativos terminados em `.js` para `.ts`/`.tsx`, deixando passar ciclo no G9; (3) o plugin `vitest` do Knip marcava `*.test.ts` como entrada sem checar exports no G10; (4) G5 não rastreava aliases de `node:process` (`import runtime from 'node:process'`, `require`, `await import`); (5) `web/vite.config.ts` ficava fora do `tsc` no G1; (6) `npm run up` em clone limpo não instalava `blackbox/`, fazendo o comando de teste documentado no `AGENTS.md` falhar com `vitest: command not found`.
+- **Mudança no harness que impede repetição:** Exclusões de build restritas a `/dist`, `/api/dist` e `/web/dist`; resolução `.js` → `.ts`/`.tsx` e rastreio léxico de `node:process` em `scripts/check-arch.mjs`; `"vitest": false` com `"includeEntryExports": true` em `knip.json`; `web/tsconfig.node.json` incluído no G1 e `web/vite.config.ts` coberto no G2; `ensureDeps` estendido para `blackbox/` em `scripts/up.mjs`.
+- **Commit:** `cff3d69`
+
+---
+
+## Incidente 5 — Arquivo `.tsx` sem uso em `api/src/` escapava do G10 no Knip
+
+- **O que aconteceu:** Mesmo após o Incidente 4, o glob do workspace `api` em `knip.json` estava restrito a `src/**/*.ts`. Ao criar um arquivo `.tsx` órfão em `api/src/services/`, `npm run gates` retornava código `0` sem acusar G10.
+- **Mudança no harness que impede repetição:** Os globs de `knip.json` e `eslint.config.mjs` foram ampliados para cobrir `{ts,tsx,mts,cts,js,jsx,mjs,cjs}` tanto em `api/` quanto em `web/`.
+- **Commit:** `1322ee7`

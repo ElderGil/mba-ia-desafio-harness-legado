@@ -29,7 +29,7 @@ Central de chamados (`api/` Express + Prisma + Postgres + worker; `web/` React +
 - **G9:** zero import circular em `api/src/` e `web/src/`.
 - **G10:** zero arquivo, export (valor ou tipo) ou dependência sem uso em `api/` e `web/`.
 - **G11:** `@prisma/client` só em `api/src/repositories/`; `api/src/http/` não importa `api/src/integrations/`.
-- **G12:** zero URL/porta/caminho/segredo fixo (`localhost:4000`, `localhost:5173`, `/tmp/balcao`, `dev-secret`) fora de `config/`.
+- **G12:** zero URL/porta/caminho/segredo fixo (`localhost:4000`, `localhost:5173`, `/tmp/balcao`, `dev-secret`) fora de `api/src/config/` e `web/src/config/`.
 
 ## Restrições inegociáveis
 
