@@ -143,3 +143,13 @@ Não há nenhuma supressão (`eslint-disable`, `@ts-ignore`, `@ts-expect-error`,
 ## Registro de incidentes
 
 Os erros reais dos agentes durante o trabalho e os commits no harness que impedem cada repetição estão em [`docs/incidentes.md`](docs/incidentes.md).
+
+## Observação: revisão em par com o agent-revisor
+
+Esta entrega passou pelo processo de revisão em par que uso nos meus projetos com o [agent-revisor](https://github.com/ElderGil/agent-revisor): quem constrói não dá veredito sobre o próprio trabalho. O Antigravity construiu, o Codex auditou de forma independente (rodando os 11 passos, sondas adversariais extras, clone limpo e verificação manual dos dois fronts no Chrome) e eu decidi no portão.
+
+| Rodada | Commit | Veredito do auditor (Codex) | O que mudou por causa dela |
+|---|---|---|---|
+| 1 | `f66b6b4` | rejeitado (6 achados) | Exclusões de `dist` restritas aos diretórios reais de build (`.gitignore`, ESLint, `check-arch.mjs`); resolução de imports `.js` para TS no G9; `includeEntryExports` e desativação do plugin `vitest` no Knip para pegar exports em `*.test.ts` (G10); rastreio léxico de aliases de `node:process` no G5; `web/tsconfig.node.json` cobrindo `web/vite.config.ts` no G1/G2; `npm ci` de `blackbox/` incluído no `npm run up` (`cff3d69`) |
+| 2 | `cff3d69` | rejeitado (1 achado) | Os 6 achados anteriores foram fechados; o auditor encontrou que `.tsx` sem uso em `api/src/` escapava do glob `src/**/*.ts` no Knip. Ampliei `knip.json` e `eslint.config.mjs` para cobrir `{ts,tsx,mts,cts,js,jsx,mjs,cjs}` (`1322ee7`) |
+| 3 | `1322ee7` | aprovado sem bloqueadores | `ACH-BALCAO-007` fechado, linha de base limpa, kit oficial 19/19 `barrada`, `blackbox/` 51/51 em clone limpo e nas duas worktrees |
