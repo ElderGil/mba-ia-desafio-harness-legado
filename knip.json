@@ -24,11 +24,15 @@
         "src/**/*.test.ts",
         "test/integration/**/*.test.ts"
       ],
-      "project": ["src/**/*.ts", "prisma/**/*.ts", "test/**/*.ts"]
+      "project": [
+        "src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "prisma/**/*.{ts,tsx,mts,cts}",
+        "test/**/*.{ts,tsx,mts,cts}"
+      ]
     },
     "web": {
       "entry": ["src/main.tsx"],
-      "project": ["src/**/*.{ts,tsx}"]
+      "project": ["src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"]
     }
   }
 }

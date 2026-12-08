@@ -23,10 +23,10 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     files: [
-      'api/src/**/*.{ts,tsx}',
-      'api/prisma/**/*.ts',
-      'api/test/**/*.ts',
-      'web/src/**/*.{ts,tsx}',
+      'api/src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}',
+      'api/prisma/**/*.{ts,tsx,mts,cts}',
+      'api/test/**/*.{ts,tsx,mts,cts}',
+      'web/src/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}',
       'web/vite.config.ts',
     ],
     rules: {
@@ -41,7 +41,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['web/src/**/*.{ts,tsx}'],
+    files: ['web/src/**/*.{ts,tsx,jsx}'],
     plugins: {
       'react-hooks': reactHooks,
     },
